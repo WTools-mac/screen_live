@@ -17,3 +17,8 @@ venv/
 # 本地私有数据
 .workbuddy/
 *.log
+
+# 本地实验数据（不入库）
+wow_*.csv
+wow_*.md
+hid_bridge_timing.csv
