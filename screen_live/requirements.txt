@@ -1,0 +1,8 @@
+mss>=10.0
+flask>=3.0
+pillow>=10.0
+numpy>=1.26
+opencv-python-headless==4.10.0.84
+onnxruntime>=1.17
+ultralytics>=8.4
+imageio-ffmpeg>=0.5

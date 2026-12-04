@@ -1,0 +1,19 @@
+# 运行产物
+screen_live/recordings/
+*.mp4
+*.avi
+*.mkv
+
+# 模型权重（约 19MB，用 export 脚本/官方 yolov8n.pt 自行生成）
+screen_live/models/*.onnx
+screen_live/models/*.pt
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 本地私有数据
+.workbuddy/
+*.log

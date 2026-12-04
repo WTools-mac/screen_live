@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>实时屏幕流 · Live Screen</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --line: #272b35;
+    --text: #e6e9ef;
+    --muted: #8a92a4;
+    --accent: #4ade80;
+    --danger: #f87171;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 14px/1.5 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  header {
+    display: flex; align-items: center; gap: 14px;
+    padding: 12px 20px; background: var(--panel);
+    border-bottom: 1px solid var(--line); flex: none;
+  }
+  h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: .4px; }
+  .status { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.on { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  .dot.off { background: var(--danger); }
+  .spacer { flex: 1; }
+  .stats { display: flex; gap: 18px; font-size: 12px; color: var(--muted); }
+  .stats b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  main { flex: 1; min-height: 0; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .stage {
+    flex: 1; min-height: 0; background: #000; border: 1px solid var(--line);
+    border-radius: 10px; display: flex; align-items: center; justify-content: center;
+    overflow: hidden; position: relative;
+  }
+  #feed { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+  .placeholder { color: var(--muted); font-size: 13px; text-align: center; line-height: 1.8; }
+  .stage:not(.has-feed) #feed { display: none; }
+  .stage.has-feed .placeholder { display: none; }
+
+  .controls {
+    flex: none; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 12px 16px;
+    display: flex; align-items: center; gap: 20px; flex-wrap: wrap;
+  }
+  .control { display: flex; align-items: center; gap: 9px; }
+  .control label { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .control output { font-size: 12px; min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+  select {
+    background: #0d0f13; color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 5px 8px; font-size: 12px; outline: none;
+  }
+  input[type=range] { width: 110px; accent-color: var(--accent); }
+  button {
+    background: #222732; color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 13px; font-size: 12px; cursor: pointer;
+  }
+  button:hover { background: #2c3240; }
+  button.primary { background: #1d4b33; border-color: #2c6b48; color: #d6ffe6; }
+  button.primary:hover { background: #245d3f; }
+  button.toggle { min-width: 84px; }
+  button.toggle.on[data-kind="face"] { background: #16404f; border-color: #2a7c94; color: #bff0ff; }
+  button.toggle.on[data-kind="body"] { background: #1d4b33; border-color: #2c6b48; color: #d6ffe6; }
+  button.toggle.on[data-kind="mouse_follow"] { background: #4a3a16; border-color: #8a6b27; color: #ffe8b0; }
+  .hint { font-size: 11px; color: var(--muted); }
+  .link { font-size: 12px; color: #6cb6ff; text-decoration: none; white-space: nowrap; }
+  .chk { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; cursor: pointer; }
+  .chk input { accent-color: #2f7d5a; cursor: pointer; }
+  .link:hover { text-decoration: underline; }
+  .link.disabled { color: var(--muted); pointer-events: none; text-decoration: none; }
+  #recBtn.recording { background: #4a2424; border-color: #7a3030; color: #ffd6d6; }
+  #recState.recording { background: #4a2424; color: #ffd6d6; }
+
+  /* 虚拟键鼠面板 */
+  .hid-panel {
+    flex: none; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .hid-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .hid-title { font-size: 12px; font-weight: 600; color: var(--text); }
+  .pill { font-size: 11px; padding: 3px 9px; border-radius: 999px; background: #222732; color: var(--muted); }
+  .pill.on { background: #1d4b33; color: #d6ffe6; }
+  .pill.off { background: #4a2424; color: #ffd6d6; }
+  .hid-head label { font-size: 12px; color: var(--muted); }
+  .hid-head input[type=text] {
+    background: #0d0f13; color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 5px 9px; font-size: 12px; width: 210px; outline: none;
+  }
+  .hid-body { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+  .dpad { display: grid; grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(2, 30px); gap: 4px; }
+  .dpad button { padding: 0; font-size: 14px; }
+  .dpad button:nth-child(1) { grid-column: 2; }
+  .dpad button:nth-child(2) { grid-column: 1; grid-row: 2; }
+  .dpad button:nth-child(3) { grid-column: 2; grid-row: 2; }
+  .dpad button:nth-child(4) { grid-column: 3; grid-row: 2; }
+  .hid-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .hid-actions button { padding: 6px 11px; }
+  .hid-meta { display: flex; gap: 16px; align-items: center; font-size: 12px; color: var(--muted); }
+  .hid-meta b { color: var(--text); font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<header>
+  <h1>实时屏幕流</h1>
+  <div class="status"><span id="dot" class="dot"></span><span id="statusText">连接中…</span></div>
+  <div class="spacer"></div>
+  <div class="stats">
+    <span>帧率 <b id="fps">–</b></span>
+    <span>单帧 <b id="size">–</b></span>
+    <span>分辨率 <b id="res">–</b></span>
+    <span>人脸 <b id="faceCount">–</b></span>
+    <span>人体 <b id="bodyCount">–</b></span>
+    <span>客户端 <b id="clients">–</b></span>
+  </div>
+</header>
+
+<main>
+  <div id="stage" class="stage">
+    <img id="feed" alt="实时屏幕画面">
+    <div class="placeholder">正在连接实时画面…<br>如果长时间无画面，请刷新页面重试</div>
+  </div>
+
+  <div class="controls">
+    <div class="control">
+      <label for="monitor">屏幕</label>
+      <select id="monitor"></select>
+    </div>
+    <div class="control">
+      <label for="fpsInput">帧率</label>
+      <input id="fpsInput" type="range" min="1" max="60" value="30">
+      <output id="fpsOut">30</output>
+    </div>
+    <div class="control">
+      <label for="qualityInput">画质</label>
+      <input id="qualityInput" type="range" min="20" max="100" value="82">
+      <output id="qualityOut">82</output>
+    </div>
+    <div class="control">
+      <label for="scaleInput">缩放</label>
+      <input id="scaleInput" type="range" min="25" max="100" step="5" value="100">
+      <output id="scaleOut">100%</output>
+    </div>
+    <div class="control">
+      <label for="confInput">灵敏度</label>
+      <input id="confInput" type="range" min="5" max="90" value="30">
+      <output id="confOut">30%</output>
+    </div>
+    <div class="control">
+      <label for="smoothInput">跟随平滑</label>
+      <input id="smoothInput" type="range" min="5" max="100" value="45">
+      <output id="smoothOut">45%</output>
+    </div>
+    <div class="control">
+      <label for="zoneInput">控制半径</label>
+      <input id="zoneInput" type="range" min="40" max="600" step="10" value="200">
+      <output id="zoneOut">200</output>
+    </div>
+    <div class="control">
+      <label for="maxInput">目标数</label>
+      <select id="maxInput">
+        <option value="1" selected>1 个</option>
+        <option value="2">2 个</option>
+        <option value="3">3 个</option>
+        <option value="0">全部</option>
+      </select>
+    </div>
+    <div class="spacer"></div>
+    <button id="trackBtn" class="toggle on" data-kind="tracking">目标跟踪：开</button>
+    <button id="faceBtn" class="toggle on" data-kind="face">头部框：开</button>
+    <button id="bodyBtn" class="toggle on" data-kind="body">人体框：开</button>
+    <button id="mouseBtn" class="toggle on" data-kind="mouse_follow">鼠标跟随：开</button>
+    <button id="pauseBtn" class="primary">暂停</button>
+    <button id="fullBtn">全屏</button>
+    <span class="hint">实时传输 · 可手动录屏保存</span>
+  </div>
+
+  <div class="hid-panel">
+    <div class="hid-head">
+      <span class="hid-title">虚拟键鼠 · 手动控制</span>
+      <span id="hidLink" class="pill">未检测</span>
+      <div class="spacer"></div>
+      <label for="hidUrl">设备地址</label>
+      <input id="hidUrl" type="text" value="http://192.168.10.106" spellcheck="false">
+      <button id="hidApply">应用</button>
+      <button id="hidRefresh">刷新状态</button>
+    </div>
+    <div class="hid-body">
+      <div class="dpad">
+        <button data-dx="0" data-dy="-30">↑</button>
+        <button data-dx="-30" data-dy="0">←</button>
+        <button data-dx="0" data-dy="30">↓</button>
+        <button data-dx="30" data-dy="0">→</button>
+      </div>
+      <div class="hid-actions">
+        <button id="hidLeft">左键按下</button>
+        <button id="hidRight">右键按下</button>
+        <button id="hidWheel">滚轮 +1</button>
+      </div>
+      <div class="hid-meta">
+        <span>步长 <b id="hidStep">30</b> px</span>
+        <span>已发送 <b id="hidSent">0</b></span>
+        <span class="hint">可手动移动；开启「鼠标跟随」后自动移到检测框中心</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="hid-panel">
+    <div class="hid-head">
+      <span class="hid-title">录屏保存</span>
+      <span id="recState" class="pill">未录制</span>
+      <div class="spacer"></div>
+      <button id="recBtn" class="primary">开始录制</button>
+      <button id="recRefresh">刷新列表</button>
+    </div>
+    <div class="hid-body">
+      <div class="hid-meta">
+        <span>开始 <b id="recStart">–</b></span>
+        <span>结束 <b id="recEnd">–</b></span>
+        <span>时长 <b id="recTime">00:00.000</b></span>
+        <span>帧数 <b id="recFrames">0</b></span>
+        <span>大小 <b id="recSize">0 MB</b></span>
+        <span>编码 <b id="recCodec">–</b></span>
+        <span id="recDropWrap" style="display:none">丢帧 <b id="recDrop">0</b></span>
+      </div>
+      <div class="spacer"></div>
+      <label class="chk"><input type="checkbox" id="recTs" checked> 画面叠加时间</label>
+      <label for="recList">最近文件</label>
+      <select id="recList"><option value="">（无）</option></select>
+      <a id="recDownload" class="link disabled" href="#" target="_blank">下载</a>
+    </div>
+    <div class="hid-meta" style="margin-top:8px">
+      <span class="hint" id="recDir">保存目录：recordings/</span>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const feed = $('feed'), stage = $('stage');
+let lastSeq = -1, paused = false, monitors = [];
+
+$('feed').addEventListener('load', () => stage.classList.add('has-feed'));
+$('feed').addEventListener('error', () => {
+  stage.classList.remove('has-feed');
+  $('dot').className = 'dot off';
+  $('statusText').textContent = '视频流中断';
+});
+
+async function loadMonitors() {
+  monitors = await (await fetch('/api/monitors')).json();
+  const cfg = await (await fetch('/api/config')).json();
+  const sel = $('monitor');
+  sel.innerHTML = '';
+  monitors.forEach(m => {
+    const o = document.createElement('option');
+    o.value = m.index;
+    o.textContent = `${m.label} · ${m.width}×${m.height}`;
+    sel.appendChild(o);
+  });
+  sel.value = cfg.monitor;
+  $('fpsInput').value = cfg.fps; $('fpsOut').textContent = cfg.fps;
+  $('qualityInput').value = cfg.quality; $('qualityOut').textContent = cfg.quality;
+  $('scaleInput').value = cfg.scale; $('scaleOut').textContent = cfg.scale + '%';
+  const conf = Math.round((cfg.confidence ?? 0.3) * 100);
+  $('confInput').value = conf; $('confOut').textContent = conf + '%';
+  const sm = Math.round((cfg.smoothing ?? 0.45) * 100);
+  $('smoothInput').value = sm; $('smoothOut').textContent = sm + '%';
+  $('zoneInput').value = cfg.mouse_zone_radius ?? 200;
+  $('zoneOut').textContent = $('zoneInput').value;
+  syncToggle('trackBtn', cfg.tracking ?? true);
+  $('maxInput').value = String(cfg.max_targets ?? 1);
+  syncToggle('faceBtn', cfg.face);
+  syncToggle('bodyBtn', cfg.body);
+  syncToggle('mouseBtn', cfg.mouse_follow ?? true);
+  updateRes();
+}
+
+function syncToggle(id, on) {
+  const btn = $(id);
+  btn.classList.toggle('on', on);
+  const names = {trackBtn: '目标跟踪：', faceBtn: '头部框：', bodyBtn: '人体框：', mouseBtn: '鼠标跟随：'};
+  btn.textContent = names[id] + (on ? '开' : '关');
+}
+
+function updateRes() {
+  const m = monitors.find(x => x.index === Number($('monitor').value));
+  if (!m) return;
+  const s = Number($('scaleInput').value) / 100;
+  $('res').textContent = `${Math.round(m.width * s)}×${Math.round(m.height * s)}`;
+}
+
+async function postConfig() {
+  await fetch('/api/config', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      monitor: Number($('monitor').value),
+      fps: Number($('fpsInput').value),
+      quality: Number($('qualityInput').value),
+      scale: Number($('scaleInput').value),
+      confidence: Number($('confInput').value) / 100,
+      smoothing: Number($('smoothInput').value) / 100,
+      max_targets: Number($('maxInput').value),
+      face: $('faceBtn').classList.contains('on'),
+      body: $('bodyBtn').classList.contains('on'),
+      mouse_follow: $('mouseBtn').classList.contains('on'),
+      mouse_zone_radius: Number($('zoneInput').value),
+    })
+  });
+}
+
+$('trackBtn').addEventListener('click', async () => {
+  const on = !$('trackBtn').classList.contains('on');
+  syncToggle('trackBtn', on);
+  await fetch('/api/config', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({tracking: on})});
+});
+$('faceBtn').addEventListener('click', async () => {
+  const on = !$('faceBtn').classList.contains('on');
+  syncToggle('faceBtn', on);
+  await fetch('/api/config', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({face: on})});
+});
+$('bodyBtn').addEventListener('click', async () => {
+  const on = !$('bodyBtn').classList.contains('on');
+  syncToggle('bodyBtn', on);
+  await fetch('/api/config', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({body: on})});
+});
+$('mouseBtn').addEventListener('click', async () => {
+  const on = !$('mouseBtn').classList.contains('on');
+  syncToggle('mouseBtn', on);
+  await fetch('/api/config', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({mouse_follow: on})});
+});
+
+$('monitor').addEventListener('change', () => { updateRes(); postConfig(); });
+$('fpsInput').addEventListener('input', e => { $('fpsOut').textContent = e.target.value; postConfig(); });
+$('qualityInput').addEventListener('input', e => { $('qualityOut').textContent = e.target.value; postConfig(); });
+$('scaleInput').addEventListener('input', e => { $('scaleOut').textContent = e.target.value + '%'; updateRes(); postConfig(); });
+$('confInput').addEventListener('input', e => { $('confOut').textContent = e.target.value + '%'; postConfig(); });
+$('smoothInput').addEventListener('input', e => { $('smoothOut').textContent = e.target.value + '%'; postConfig(); });
+$('zoneInput').addEventListener('input', e => { $('zoneOut').textContent = e.target.value; postConfig(); });
+$('maxInput').addEventListener('change', () => postConfig());
+
+$('pauseBtn').addEventListener('click', () => {
+  paused = !paused;
+  $('pauseBtn').textContent = paused ? '继续' : '暂停';
+  if (paused) {
+    feed.removeAttribute('src');
+    stage.classList.remove('has-feed');
+    $('dot').className = 'dot';
+    $('statusText').textContent = '已暂停';
+  } else {
+    feed.src = '/video?t=' + Date.now();
+    $('statusText').textContent = '连接中…';
+  }
+});
+
+$('fullBtn').addEventListener('click', () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else stage.requestFullscreen?.();
+});
+
+async function pollStats() {
+  try {
+    const s = await (await fetch('/api/stats')).json();
+    $('fps').textContent = s.fps;
+    $('size').textContent = s.frame_kb + ' KB';
+    $('clients').textContent = s.clients;
+    if (s.detection) {
+      $('faceCount').textContent = s.detection.face;
+      $('bodyCount').textContent = s.detection.body;
+    }
+    if (s.record) updateRec(s.record);
+    if (!paused) {
+      const alive = s.seq !== lastSeq;
+      lastSeq = s.seq;
+      $('dot').className = 'dot ' + (alive ? 'on' : 'off');
+      $('statusText').textContent = alive ? '实时传输中' : '等待画面…';
+    }
+  } catch (_) {
+    $('dot').className = 'dot off';
+    $('statusText').textContent = '服务未响应';
+  }
+}
+
+// ---------- 虚拟键鼠（手动控制） ----------
+async function hidPost(path, body) {
+  try {
+    const r = await fetch(path, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body)
+    });
+    return await r.json();
+  } catch (e) { return {error: String(e)}; }
+}
+
+async function hidLoadConfig() {
+  try {
+    const cfg = await (await fetch('/api/hid/config')).json();
+    if (cfg.base_url) $('hidUrl').value = cfg.base_url;
+  } catch (_) {}
+}
+
+async function hidRefresh() {
+  try {
+    const s = await (await fetch('/api/hid/state')).json();
+    const el = $('hidLink');
+    if (s.error) { el.textContent = '设备不可达'; el.className = 'pill off'; }
+    else if (s.connected) { el.textContent = '已连接主机'; el.className = 'pill on'; }
+    else { el.textContent = '未连接主机'; el.className = 'pill off'; }
+  } catch (_) {
+    $('hidLink').textContent = '设备不可达'; $('hidLink').className = 'pill off';
+  }
+  try {
+    const st = await (await fetch('/api/hid/stats')).json();
+    $('hidSent').textContent = st.sent ?? 0;
+  } catch (_) {}
+}
+
+$('hidApply').addEventListener('click', async () => {
+  const url = $('hidUrl').value.trim();
+  const r = await hidPost('/api/hid/config', {base_url: url});
+  if (r.error) { $('hidLink').textContent = '地址无效'; $('hidLink').className = 'pill off'; }
+  else hidRefresh();
+});
+$('hidRefresh').addEventListener('click', hidRefresh);
+document.querySelectorAll('.dpad button').forEach(b => {
+  b.addEventListener('click', () => hidPost('/api/hid/move', {
+    dx: Number(b.dataset.dx), dy: Number(b.dataset.dy)
+  }).then(hidRefresh));
+});
+$('hidLeft').addEventListener('pointerdown', () => hidPost('/api/hid/click', {btn:0, press:true}));
+$('hidLeft').addEventListener('pointerup', () => hidPost('/api/hid/click', {btn:0, press:false}));
+$('hidRight').addEventListener('pointerdown', () => hidPost('/api/hid/click', {btn:2, press:true}));
+$('hidRight').addEventListener('pointerup', () => hidPost('/api/hid/click', {btn:2, press:false}));
+$('hidWheel').addEventListener('click', () => hidPost('/api/hid/move', {dx:0, dy:0, wheel:1}).then(hidRefresh));
+
+// ---------- 录屏保存 ----------
+function fmtDur(sec) {
+  sec = Math.max(0, sec || 0);
+  const m = String(Math.floor(sec / 60)).padStart(2, '0');
+  const s = (sec % 60).toFixed(3).padStart(6, '0');
+  return m + ':' + s;
+}
+
+function timePart(t) {
+  return t ? t.slice(11) : '–';   // 'YYYY-MM-DD HH:MM:SS.mmm' -> 'HH:MM:SS.mmm'
+}
+
+let lastRecFile = '';
+
+function updateRec(r) {
+  const btn = $('recBtn'), st = $('recState');
+  const on = r.state === 'recording' || r.state === 'stopping';
+  btn.textContent = on ? '停止录制' : '开始录制';
+  btn.classList.toggle('recording', on);
+  st.classList.toggle('recording', on);
+  st.textContent = r.state === 'recording' ? '录制中'
+                 : r.state === 'stopping' ? '正在保存…' : '未录制';
+  $('recStart').textContent = timePart(r.start_time);
+  $('recStart').title = r.start_time || '';
+  $('recEnd').textContent = r.end_time ? timePart(r.end_time) : (on ? '录制中…' : '–');
+  $('recEnd').title = r.end_time || '';
+  $('recTime').textContent = fmtDur(r.elapsed);
+  $('recFrames').textContent = r.frames;
+  $('recSize').textContent = (r.size_mb ?? 0) + ' MB';
+  $('recCodec').textContent = r.encoder || '–';
+  $('recDropWrap').style.display = r.dropped ? '' : 'none';
+  $('recDrop').textContent = r.dropped || 0;
+  if (!on && r.file && r.file !== lastRecFile) {
+    lastRecFile = r.file;
+    refreshRecList(r.file);
+  }
+}
+
+function syncDownload() {
+  const a = $('recDownload'), v = $('recList').value;
+  if (v) {
+    a.href = '/api/record/download/' + encodeURIComponent(v);
+    a.classList.remove('disabled');
+  } else {
+    a.href = '#';
+    a.classList.add('disabled');
+  }
+}
+
+async function refreshRecList(select) {
+  try {
+    const d = await (await fetch('/api/record/list')).json();
+    const list = $('recList');
+    const keep = select || list.value;
+    list.innerHTML = '';
+    if (!d.files.length) {
+      list.innerHTML = '<option value="">（无）</option>';
+    } else {
+      for (const f of d.files) {
+        const o = document.createElement('option');
+        o.value = f.name;
+        const dur = f.duration_sec != null ? f.duration_sec.toFixed(2) + 's' : '?';
+        o.textContent = (f.start_time ? f.start_time.slice(11) + ' · ' + dur : f.name)
+                      + ' · ' + f.size_mb + ' MB';
+        o.title = f.name + (f.start_time ? '\n' + f.start_time + ' → ' + (f.end_time || '?') : '');
+        list.appendChild(o);
+      }
+      list.value = d.files.some(f => f.name === keep) ? keep : d.files[0].name;
+    }
+    syncDownload();
+    $('recDir').textContent = '保存目录：' + d.dir;
+  } catch (_) {}
+}
+
+$('recBtn').addEventListener('click', async () => {
+  const btn = $('recBtn');
+  const stopping = btn.classList.contains('recording');
+  btn.disabled = true;
+  try {
+    const r = await (await fetch(stopping ? '/api/record/stop' : '/api/record/start',
+      {method: 'POST', headers: {'Content-Type': 'application/json'},
+       body: JSON.stringify({timestamp: $('recTs').checked})})).json();
+    updateRec(r);
+    if (r.error) alert(r.error);
+  } catch (e) {
+    alert('请求失败：' + e);
+  } finally {
+    btn.disabled = false;
+    setTimeout(pollStats, 300);
+  }
+});
+$('recRefresh').addEventListener('click', () => refreshRecList());
+$('recList').addEventListener('change', syncDownload);
+
+loadMonitors().catch(e => console.error(e));
+hidLoadConfig(); hidRefresh();
+refreshRecList();
+setInterval(hidRefresh, 5000);
+feed.src = '/video';
+pollStats();
+setInterval(pollStats, 1000);
+</script>
+</body>
+</html>
