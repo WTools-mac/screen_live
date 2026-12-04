@@ -165,9 +165,10 @@ class ScreenStream:
         self._seen: set[int] = set()
 
         self.monitor = 1          # mss: 0 表示全部屏幕拼成的虚拟大屏，1..N 为物理屏
-        self.fps = 30
-        self.quality = 82
-        self.scale = 100          # 百分比，降低后可显著减少带宽
+        # MJPEG 默认走局域网友好档位：1080p 下约 3 MB/s（scale 70 / q 70 / 20fps）
+        self.fps = 20
+        self.quality = 70
+        self.scale = 70           # 百分比，降低后可显著减少带宽
         self.running = True
         self.mouse_follow = True  # 画框前把鼠标移到主目标框中心
         self.mouse_zone_radius = 200  # 鼠标控制区半径（屏幕像素）
