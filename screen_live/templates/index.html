@@ -246,6 +246,18 @@
 const $ = id => document.getElementById(id);
 const feed = $('feed'), stage = $('stage');
 let lastSeq = -1, paused = false, monitors = [];
+let staleTicks = 0, lastReconnect = 0;
+
+// 画面流断了（服务重启 / 网络抖动 / 代理掐连接）浏览器不会自己重连，
+// 这里手动重挂 <img>，否则画面会永远定格在最后一张图上。
+function reconnectFeed(reason) {
+  const now = Date.now();
+  if (paused || now - lastReconnect < 2500) return;
+  lastReconnect = now;
+  staleTicks = 0;
+  feed.src = '/video?t=' + now;
+  $('statusText').textContent = '重连中…（' + reason + '）';
+}
 
 $('feed').addEventListener('load', () => stage.classList.add('has-feed'));
 $('feed').addEventListener('error', () => {
@@ -386,6 +398,8 @@ async function pollStats() {
       lastSeq = s.seq;
       $('dot').className = 'dot ' + (alive ? 'on' : 'off');
       $('statusText').textContent = alive ? '实时传输中' : '等待画面…';
+      if (alive) staleTicks = 0;
+      else if (++staleTicks >= 2 && s.seq > 0) reconnectFeed('2s 无新帧');
     }
   } catch (_) {
     $('dot').className = 'dot off';
@@ -543,6 +557,8 @@ loadMonitors().catch(e => console.error(e));
 hidLoadConfig(); hidRefresh();
 refreshRecList();
 setInterval(hidRefresh, 5000);
+feed.addEventListener('error', () => reconnectFeed('连接断开'));
+feed.addEventListener('stalled', () => reconnectFeed('缓冲停滞'));
 feed.src = '/video';
 pollStats();
 setInterval(pollStats, 1000);
