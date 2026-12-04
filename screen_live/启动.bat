@@ -32,8 +32,15 @@ if not errorlevel 1 (
   exit /b 0
 )
 
+rem Grab the LAN IP (192.168.10.x) so the banner shows a reachable URL.
+set "LANIP="
+for /f "tokens=2 delims=:" %%a in ('ipconfig ^| findstr /c:"192.168.10."') do if not defined LANIP set "LANIP=%%a"
+if defined LANIP set "LANIP=%LANIP: =%"
+
 echo ============================================
-echo   Live screen stream: http://127.0.0.1:8765
+echo   Live screen stream:
+echo     local : http://127.0.0.1:8765
+if defined LANIP echo     LAN   : http://%LANIP%:8765
 echo   Close this window to stop the service.
 echo ============================================
 echo.
@@ -43,7 +50,7 @@ rem Use ping instead of timeout: Git for Windows ships a GNU timeout.exe
 rem that shadows the built-in and rejects the /t flag.
 start "" /b cmd /c "ping -n 6 127.0.0.1 >nul & start http://127.0.0.1:8765"
 
-"%PY%" server.py --port 8765
+"%PY%" server.py --port 8765 --host 0.0.0.0
 echo.
 echo Service stopped.
 pause
